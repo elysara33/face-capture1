@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>面捕手捕工具（手机网页版）</title>
+    <!-- 引入MediaPipe Web依赖 -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1646424915/face_mesh.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1646424915/hands.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils@0.4.1646424915/drawing_utils.js"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #000; }
+        canvas { display: block; width: 100%; height: auto; }
+        .info { position: fixed; top: 10px; left: 10px; color: #0f0; font-size: 14px; background: rgba(0,0,0,0.5); padding: 5px; }
+    </style>
+</head>
+<body>
+    <canvas id="outputCanvas"></canvas>
+    <div class="info">面捕+手捕工具<br>按手机返回键退出</div>
+
+    <script>
+        // 初始化MediaPipe模块
+        const faceMesh = new mediapipe.solutions.faceMesh.FaceMesh({
+            minDetectionConfidence: 0.4,
+            minTrackingConfidence: 0.4,
+            maxNumFaces: 1
+        });
+        const hands = new mediapipe.solutions.hands.Hands({
+            minDetectionConfidence: 0.4,
+            minTrackingConfidence: 0.4,
+            maxNumHands: 2
+        });
+        const drawingUtils = new mediapipe.solutions.drawing_utils.DrawingUtils();
+
+        // 获取摄像头和画布
+        const video = document.createElement('video');
+        const canvas = document.getElementById('outputCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // 打开摄像头
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false })
+            .then(stream => {
+                video.srcObject = stream;
+                video.play();
+                // 视频尺寸变化时更新画布
+                video.onloadedmetadata = () => {
+                    canvas.width = video.videoWidth;
+                    canvas.height = video.videoHeight;
+                    // 开始处理每一帧
+                    processFrame();
+                };
+            })
+            .catch(err => console.error('摄像头访问失败:', err));
+
+        // 处理视频帧的循环函数
+        function processFrame() {
+            if (!video.paused && !video.ended) {
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                
+                // 处理面部网格
+                faceMesh.process(imageData).then(faceResults => {
+                    if (faceResults.multiFaceLandmarks) {
+                        faceResults.multiFaceLandmarks.forEach(landmarks => {
+                            drawingUtils.drawLandmarks(
+                                ctx, landmarks, 
+                                mediapipe.solutions.faceMesh.FACEMESH_TESSELATION,
+                                { color: 'rgba(0, 255, 0, 0.5)' },  // 网格颜色
+                                { color: 'rgba(255, 0, 0, 0.5)' }   // 连接线颜色
+                            );
+                            drawingUtils.drawLandmarks(
+                                ctx, landmarks, 
+                                mediapipe.solutions.faceMesh.FACEMESH_CONTOURS,
+                                { color: 'rgba(0, 255, 0, 0.5)' },
+                                { color: 'rgba(0, 0, 255, 0.5)' }
+                            );
+                        });
+                    }
+                });
+
+                // 处理手部骨骼
+                hands.process(imageData).then(handResults => {
+                    if (handResults.multiHandLandmarks) {
+                        handResults.multiHandLandmarks.forEach(landmarks => {
+                            drawingUtils.drawLandmarks(
+                                ctx, landmarks, 
+                                mediapipe.solutions.hands.HAND_CONNECTIONS,
+                                { color: 'rgba(255, 0, 255, 0.8)' },  // 关键点颜色
+                                { color: 'rgba(255, 255, 255, 0.8)' } // 连接线颜色
+                            );
+                        });
+                    }
+                });
+
+                // 计算FPS（简单示例）
+                const fps = calculateFPS();
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+                ctx.fillRect(10, 10, 80, 30);
+                ctx.fillStyle = '#0f0';
+                ctx.font = '14px Arial';
+                ctx.fillText(`FPS: ${fps.toFixed(0)}`, 20, 30);
+            }
+            requestAnimationFrame(processFrame);
+        }
+
+        // 简单的FPS计算
+        let lastTime = 0;
+        let fps = 0;
+        function calculateFPS() {
+            const now = performance.now();
+            const delta = now - lastTime;
+            lastTime = now;
+            return 1000 / delta;
+        }
+    </script>
+</body>
+</html>
